@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="app_name" translatable="false">Hex Nano</string>
+    <string name="setup_keyboard">Hex Nano keyboard</string>
+    <string name="setup_keyboard_enabled">Choose Hex Nano in the list</string>
+    <string name="setup_choose_hex">Choose Hex Nano keyboard</string>
+    <string name="keyboard_hint_microphone">Allow the microphone in Hex Nano</string>
+</resources>
