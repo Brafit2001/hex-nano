@@ -201,6 +201,19 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var clipboardHistory: Boolean
         get() = prefs.getBoolean(CLIPBOARD_HISTORY, false)
         set(value) { prefs.edit().putBoolean(CLIPBOARD_HISTORY, value).apply() }
+    /** Zero keeps image capture off. Ignore copies from before the user opted in. */
+    var clipboardImagesSince: Long
+        get() = prefs.getLong(CLIPBOARD_IMAGES, 0)
+        set(value) { prefs.edit().putLong(CLIPBOARD_IMAGES, value).apply() }
+    var screenshotFolder: String?
+        get() = prefs.getString(SCREENSHOT_FOLDER, null)
+        set(value) {
+            prefs.edit().putString(SCREENSHOT_FOLDER, value)
+                .putLong(SCREENSHOT_SINCE, System.currentTimeMillis()).apply()
+        }
+    var screenshotSince: Long
+        get() = prefs.getLong(SCREENSHOT_SINCE, 0)
+        set(value) { prefs.edit().putLong(SCREENSHOT_SINCE, value).apply() }
     /** Labs › Keyboard › Offer what I just copied: with Clipboard history and Keyboard tools on, the text copied in the
      * last 2 minutes shows once as a chip in the tools' place ([ly.anoma.hex.keyboard.JustCopied], #3188). Off by default. */
     var offerCopied: Boolean
@@ -352,6 +365,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val IMPORTED_WORDS_COUNT = "importedWordsCount"
         const val PASSWORD_MANAGER_SUGGESTIONS = "passwordManagerSuggestions"
         const val CLIPBOARD_HISTORY = "clipboardHistory"
+        const val CLIPBOARD_IMAGES = "clipboardImagesSince"
+        const val SCREENSHOT_FOLDER = "screenshotFolder"
+        private const val SCREENSHOT_SINCE = "screenshotSince"
         const val OFFER_COPIED = "offerCopied"
         const val VOICE_ONLY = "voiceOnly"
         const val VOICE_BAR_FROM_MENU = "voiceBarFromMenu"

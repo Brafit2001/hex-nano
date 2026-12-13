@@ -9,7 +9,7 @@ import org.junit.Test
 class JustCopiedTest {
     private val now = 10 * JustCopied.FRESH_MS
     private val second = 1000L
-    private fun copied(text: String, ago: Long, pinned: Boolean = false) = CopiedText(text, now - ago, pinned)
+    private fun copied(text: String, ago: Long, pinned: Boolean = false) = ClipboardItem(text, now - ago, pinned)
 
     @Test fun theNewestCopyFromTheLastTwoMinutesIsOffered() {
         val items = listOf(copied("older", 60 * second), copied("newest", 30 * second))
@@ -42,17 +42,31 @@ class JustCopiedTest {
     }
 
     @Test fun aCopyDatedAfterNowByAClockSetBackIsNotOffered() {
-        assertNull(JustCopied.fresh(listOf(CopiedText("later", now + second)), now, offered = 0))
+        assertNull(JustCopied.fresh(listOf(ClipboardItem("later", now + second)), now, offered = 0))
     }
 
     @Test fun theChipShowsTheFirstLine() {
         assertEquals("https://example.com/a", JustCopied.label("\n  https://example.com/a  \nsecond line"))
     }
 
-    private val item = CopiedText("text", now)
+    private val item = ClipboardItem("text", now)
     private fun offer(enabled: Boolean = true, history: Boolean = true, tools: Boolean = true, busy: Boolean = false,
                       secure: Boolean = false) =
         JustCopied.offer(enabled, history, tools, busy, secure = { secure }, fresh = { item })
+
+    @Test fun imageLabOffersOnlyTheNewestImageInACompatibleField() {
+        val image = ClipboardItem(null, now, image = "sample.png")
+        fun suggestion(images: Boolean = true, secure: Boolean = false, accepts: Boolean = true,
+                       latest: ClipboardItem = image) =
+            JustCopied.offer(false, true, false, false, { secure }, images, { accepts }, predictions = true) { latest }
+        assertEquals(image, suggestion())
+        assertNull(suggestion(images = false))
+        assertNull(suggestion(secure = true))
+        assertNull(suggestion(accepts = false))
+        assertNull(suggestion(latest = item))
+        assertNull(JustCopied.fresh(listOf(item, image), now, offered = now))
+        assertNull(JustCopied.fresh(listOf(image), now + JustCopied.FRESH_MS, offered = 0))
+    }
 
     @Test fun theChipTakesTheToolsPlaceOnlyWhileTheToolsWouldShow() {
         assertEquals(item, offer())

@@ -183,7 +183,12 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.HEX_KEY_LEFT) view?.hexKeySideChanged()
         if (key == TypingPreferences.USE_IMPORTED_WORDS || key == TypingPreferences.IMPORTED_WORDS) engine.personalWordsChanged()
         if (key == TypingPreferences.CLIPBOARD_HISTORY) clipKeeper.sync()
-        if (key == TypingPreferences.OFFER_COPIED || key == TypingPreferences.CLIPBOARD_HISTORY) view?.toolsChanged()
+        if (key == TypingPreferences.CLIPBOARD_IMAGES || key == TypingPreferences.SCREENSHOT_FOLDER ||
+            key == TypingPreferences.CLIPBOARD_HISTORY) {
+            screenshots.sync()
+            view?.toolsChanged()
+        }
+        if (key == TypingPreferences.OFFER_COPIED) view?.toolsChanged()
     }
     // The strip's Paste tool comes and goes with the clipboard (Labs › Keyboard › Keyboard tools): the
     // listener exists only while the lab is on and the input view is shown.
@@ -224,8 +229,16 @@ class HexKeyboard : InputMethodService() {
         read = ::keepClip, forget = { ClipboardHistory.deleteAll(this) })
     /** A field is open: copies made in a password field, or one that asks not to be learned from, are not kept. */
     private var inField = false
-    private fun keepClip() = ClipboardHistory.copied(this, clipboard.primaryClipDescription, { clipboard.primaryClip },
-        secureField = inField && engine.secure, noLearning = inField && !engine.learnsTyping)
+    private val screenshots by lazy { ScreenshotFolder(this, feedback) { inField && (engine.secure || !engine.learnsTyping) } }
+    private fun keepClip() {
+        try {
+            ClipboardHistory.copied(this, clipboard.primaryClipDescription, { clipboard.primaryClip },
+                secureField = inField && engine.secure, noLearning = inField && !engine.learnsTyping,
+                imagesSince = feedback.clipboardImagesSince)
+        } catch (_: SecurityException) {
+            // The clipboard grant can expire between reading the description and the item.
+        }
+    }
     // Expired texts leave the file when they expire, not when someone next looks: a timer for the earliest expiry while
     // this process lives (none while nothing unpinned is kept), and a purge as the keyboard starts and each time it
     // shows. The timer counts only while the phone is awake and never sees a clock moved on, so the screen coming on and
@@ -243,7 +256,8 @@ class HexKeyboard : InputMethodService() {
         if (next != null) expiry.postDelayed(expire, (next - System.currentTimeMillis()).coerceAtLeast(0))
         awaitExpiry(next != null)
         // Labs › Keyboard › Offer what I just copied: a new copy, or one gone, shows in an open strip at once.
-        if (feedback.offerCopied) view?.toolsChanged()
+        if (feedback.offerCopied || feedback.clipboardImagesSince > 0) view?.toolsChanged()
+        view?.refreshClipboard()
     }
     private fun awaitExpiry(await: Boolean) {
         if (await == awaitingExpiry) return
@@ -256,10 +270,24 @@ class HexKeyboard : InputMethodService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(wakeOrClock, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(wakeOrClock, filter)
     }
-    /** A text from the Hex menu's Clipboard page goes in as typed; never in a password field. */
-    internal fun pasteCopied(text: String) {
-        if (engine.secure) return
-        if (currentInputConnection?.commitText(text, 1) == true) engine.pasted()
+    internal fun acceptsImage(name: String) = !engine.secure && feedback.clipboardImagesSince > 0 &&
+        ClipboardImages.accepted(name, currentInputEditorInfo?.contentMimeTypes)
+
+    internal fun pasteCopied(item: ClipboardItem) {
+        if (engine.secure || !feedback.clipboardHistory || item !in ClipboardHistory.items(this)) return
+        val editor = currentInputConnection ?: return
+        val image = item.image
+        val pasted = if (image != null) {
+            acceptsImage(image) && ClipboardImages.paste(this, image, editor)
+        } else {
+            editor.commitText(item.text, 1)
+        }
+        if (pasted) {
+            ClipboardHistory.offered(item.copiedAt)
+            engine.pasted()
+        } else if (image != null) {
+            android.widget.Toast.makeText(this, R.string.keyboard_image_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCreate() {
@@ -275,6 +303,7 @@ class HexKeyboard : InputMethodService() {
         clipKeeper.sync()
         ClipboardHistory.changed = { expiry.post(expire) }
         expireClips()
+        screenshots.sync()
     }
     override fun onEvaluateFullscreenMode() = false
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -421,6 +450,8 @@ class HexKeyboard : InputMethodService() {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         matchNavigationBar()
+        if (feedback.clipboardImagesSince > 0) clipKeeper.copied()
+        screenshots.sync()
         expireClips()
         // A subtype or lab change may have arrived while no view existed: it shows the right one.
         if (voiceOnly()) collapsed = false
@@ -848,6 +879,7 @@ class HexKeyboard : InputMethodService() {
         contentResolver.unregisterContentObserver(dictionaryChanged); words.shutdownNow()
         viewing = false; watchClipboard()
         clipKeeper.stop()
+        screenshots.stop()
         ClipboardHistory.changed = null; expiry.removeCallbacks(expire); awaitExpiry(false)
         bar?.removeCallbacks(pendingLeave)
         view?.cancelGestures(); view = null; bar = null; engine.surface = null; capture.close(); super.onDestroy()

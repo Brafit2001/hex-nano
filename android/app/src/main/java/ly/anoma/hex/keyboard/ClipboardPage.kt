@@ -8,6 +8,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
@@ -20,9 +21,9 @@ import kotlin.math.roundToInt
  * closes the menu; a hold keeps the text in view and adds Pin, Delete and Cancel under it. Clear asks first and says
  * that pinned texts stay. The tiles take the system's key colour, as the emoji panel does, whatever the key colours. */
 internal class ClipboardPage(private val context: Context, private val body: LinearLayout,
-                             private val paste: (String) -> Unit, private val redraw: () -> Unit) {
+                             private val paste: (ClipboardItem) -> Unit, private val redraw: () -> Unit) {
     /** The text held for Pin and Delete, and whether Clear is asking. Both reset when the page opens. */
-    var holding: String? = null
+    var holding: ClipboardItem? = null
     var clearing = false
     private val density = context.resources.displayMetrics.density
     private fun dp(n: Float) = (density * n).roundToInt()
@@ -62,30 +63,39 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
         body.addView(line, LinearLayout.LayoutParams(-1, -2))
     }
 
-    private fun tile(item: CopiedText) {
-        val held = item.text == holding
+    private fun tile(item: ClipboardItem) {
+        val held = item == holding
         val tile = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = keyShape(held)
         }
         val face = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12f), dp(10f), dp(12f), dp(10f)); minimumHeight = dp(44f)
-            isFocusable = true; contentDescription = item.text +
+            isFocusable = true; contentDescription = (item.text ?: s(R.string.keyboard_image)) +
                 if (item.pinned) ", " + s(R.string.keyboard_clipboard_pinned) else ""
-            setOnClickListener { holding = null; clearing = false; paste(item.text) }
-            setOnLongClickListener { holding = if (held) null else item.text; clearing = false; redraw(); true }
+            setOnClickListener { holding = null; clearing = false; paste(item) }
+            setOnLongClickListener { holding = if (held) null else item; clearing = false; redraw(); true }
             // TalkBack's actions in place of the hold.
             ViewCompat.addAccessibilityAction(this, s(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin)) { _, _ ->
-                ClipboardHistory.pin(context, item.text, !item.pinned); redraw(); true
+                ClipboardHistory.pin(context, item, !item.pinned); redraw(); true
             }
             ViewCompat.addAccessibilityAction(this, s(R.string.keyboard_clipboard_delete)) { _, _ ->
-                ClipboardHistory.delete(context, item.text); redraw(); true
+                ClipboardHistory.delete(context, item); redraw(); true
             }
         }
-        face.addView(text(ClipboardRules.preview(item.text), 15f, 450, R.color.ink).apply {
-            maxLines = if (held) 2 else 3; ellipsize = TextUtils.TruncateAt.END
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (item.image != null) {
+            val preview = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_START
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            face.addView(preview, LinearLayout.LayoutParams(0, dp(88f), 1f))
+            ClipboardImages.preview(context, item.image, preview::setImageBitmap)
+        } else {
+            face.addView(text(ClipboardRules.preview(requireNotNull(item.text)), 15f, 450, R.color.ink).apply {
+                maxLines = if (held) 2 else 3; ellipsize = TextUtils.TruncateAt.END
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         if (item.pinned) face.addView(text(s(R.string.keyboard_clipboard_pinned), 12f, 500, R.color.quiet).apply {
             setPadding(dp(10f), 0, 0, 0); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
@@ -96,9 +106,9 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
             fun add(label: Int, act: () -> Unit) = actions.addView(action(label) { act(); holding = null; redraw() },
                 LinearLayout.LayoutParams(0, dp(44f), 1f))
             add(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin) {
-                ClipboardHistory.pin(context, item.text, !item.pinned)
+                ClipboardHistory.pin(context, item, !item.pinned)
             }
-            add(R.string.keyboard_clipboard_delete) { ClipboardHistory.delete(context, item.text) }
+            add(R.string.keyboard_clipboard_delete) { ClipboardHistory.delete(context, item) }
             add(R.string.keyboard_clipboard_cancel) { }
             tile.addView(View(context).apply { setBackgroundColor(color(R.color.rule)) },
                 LinearLayout.LayoutParams(-1, maxOf(1, dp(0.5f))).apply { marginStart = dp(12f); marginEnd = dp(12f) })

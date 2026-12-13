@@ -1,11 +1,11 @@
 package ly.anoma.hex.keyboard
 
 import android.animation.ValueAnimator
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextPaint
 import android.text.TextUtils
@@ -78,7 +78,6 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val toolClipboard = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
     private val toolSettings = toolButton(R.drawable.ic_settings, R.string.keyboard_tool_settings) { ime.openKeyboardSettings() }
     private val toolUndo = toolButton(R.drawable.ic_undo, R.string.keyboard_tool_undo) { ime.engine.undoAutocorrection() }
-    private val clipboard = context.getSystemService(ClipboardManager::class.java)
     // Labs › Keyboard › Keyboard tools between words: a key at the line's start that swaps the suggestions for the
     // tools and back. The tools stay until the suggestions change (typing, a pick, another field).
     private val toolsKey = toolButton(R.drawable.ic_tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
@@ -98,7 +97,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val copyRow = LinearLayout(context)
     private val copyChip = TextView(context)
     private val copyClose = FrameLayout(context)
-    private var copy: CopiedText? = null
+    private var copy: ClipboardItem? = null
     private val copyExpired = Runnable { update() }
 
     private val well = FrameLayout(context)
@@ -216,15 +215,15 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
             background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
             compoundDrawablePadding = dp(6)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(R.drawable.ic_clipboard)?.mutate()?.apply {
-                setTint(ink); setBounds(0, 0, dp(16), dp(16))
-            }, null, null, null)
-            setOnClickListener { host.flushRollover(); copy?.let { ClipboardHistory.offered(it.copiedAt); copy = null; ime.pasteCopied(it.text); update() } }
+            setOnClickListener {
+                host.flushRollover()
+                copy?.let { ime.pasteCopied(it); update() }
+            }
         }
         copyClose.apply {
             isFocusable = true; contentDescription = context.getString(R.string.keyboard_note_dismiss)
             addView(icon(R.drawable.ic_cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
-            setOnClickListener { copy?.let { ClipboardHistory.offered(it.copiedAt); copy = null; update() } }
+            setOnClickListener { copy?.let { ClipboardHistory.offered(it.copiedAt); update() } }
         }
         copyRow.gravity = Gravity.CENTER_VERTICAL
         copyRow.addView(copyChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
@@ -432,15 +431,18 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         val line = idle && !choosing && !chips && !undo && !noted && offered.any { it != null }
         val swap = line && ime.feedback.toolsBetweenWords && ime.feedback.keyboardTools && !ime.engine.secure && !compact
         val pinned = swap && toolsPinned
-        val show = line && !pinned
-        val busy = !idle || choosing || show || chips || undo || noted || hint != holdHint
-        // Suggestions taking the line (typing started) use up the copy it offered, as a tap or its ✕ does.
-        if (show) copy?.let { ClipboardHistory.offered(it.copiedAt) }
+        val predictions = line && !pinned
+        val busy = !idle || choosing || chips || undo || noted || hint != holdHint
+        val typing = ime.engine.showingWord
+        if (typing || (predictions && copy?.text != null)) copy?.let { ClipboardHistory.offered(it.copiedAt) }
         val fresh = JustCopied.offer(enabled = ime.feedback.offerCopied, history = ime.feedback.clipboardHistory,
-            tools = ime.feedback.keyboardTools, busy = busy, secure = { ime.engine.secure }, fresh = { ClipboardHistory.fresh(context) })
+            tools = ime.feedback.keyboardTools, busy = busy, secure = { ime.engine.secure },
+            images = ime.feedback.clipboardImagesSince > 0 && !typing, accepts = ime::acceptsImage,
+            predictions = predictions, fresh = { ClipboardHistory.fresh(context) })
+        val show = predictions && fresh == null
         showCopy(fresh)
         val tools = if (fresh != null) emptyList() else KeyboardTools.tools(enabled = ime.feedback.keyboardTools,
-            busy = busy, secure = { ime.engine.secure },
+            busy = busy || show, secure = { ime.engine.secure },
             emoji = { !compact && ime.engine.emojiAvailable }, canUndo = { ime.engine.canUndoAutocorrection },
             clipboard = { ime.hasClipboard() }, history = { ime.feedback.clipboardHistory })
             // The strip without keys has no page for the clipboard history (it opens the Hex menu's page).
@@ -474,7 +476,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             } else statusText.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
         }
         inlineArea.visibility = if (chips) VISIBLE else GONE
-        toolsKey.visibility = if (swap) VISIBLE else GONE
+        toolsKey.visibility = if (swap && fresh == null) VISIBLE else GONE
         toolsKey.isActivated = pinned
         toolsKey.contentDescription = context.getString(if (pinned) R.string.keyboard_tools_hide else R.string.keyboard_tools_show)
         slotRow.visibility = if (show) VISIBLE else GONE
@@ -492,14 +494,33 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         menuKey.contentDescription = context.getString(if (choosing) R.string.keyboard_menu_done else R.string.keyboard_menu)
     }
     /** The copy chip shows [fresh] (or goes), and goes by itself once the copy is 2 minutes old. */
-    private fun showCopy(fresh: CopiedText?) {
+    private fun showCopy(fresh: ClipboardItem?) {
         if (fresh != copy) {
             removeCallbacks(copyExpired)
             copy = fresh
+            copyChip.setCompoundDrawablesRelative(null, null, null, null)
             if (fresh != null) {
-                val label = JustCopied.label(fresh.text)
-                copyChip.text = label
-                copyChip.contentDescription = context.getString(R.string.keyboard_paste_copied, label)
+                val image = fresh.image
+                if (image != null) {
+                    copyChip.text = context.getString(R.string.keyboard_paste_image)
+                    copyChip.contentDescription = copyChip.text
+                    ClipboardImages.preview(context, image) { bitmap ->
+                        if (copy == fresh) {
+                            val icon = BitmapDrawable(resources, bitmap)
+                            val scale = minOf(dp(68).toFloat() / bitmap.width, dp(26).toFloat() / bitmap.height)
+                            icon.setBounds(0, 0, (bitmap.width * scale).roundToInt(), (bitmap.height * scale).roundToInt())
+                            copyChip.setCompoundDrawablesRelative(icon, null, null, null)
+                        }
+                    }
+                } else {
+                    val label = JustCopied.label(requireNotNull(fresh.text))
+                    copyChip.text = label
+                    copyChip.contentDescription = context.getString(R.string.keyboard_paste_copied, label)
+                    val icon = context.getDrawable(R.drawable.ic_clipboard)?.mutate()?.apply {
+                        setTint(ink); setBounds(0, 0, dp(16), dp(16))
+                    }
+                    copyChip.setCompoundDrawablesRelative(icon, null, null, null)
+                }
                 postDelayed(copyExpired, (fresh.copiedAt + JustCopied.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
             }
         }

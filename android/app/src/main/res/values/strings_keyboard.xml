@@ -116,11 +116,14 @@
     <string name="keyboard_menu_clipboard">Clipboard</string>
     <string name="keyboard_paste_copied">Paste “%1$s”</string>
     <string name="keyboard_menu_volume">Volume</string>
-    <string name="keyboard_clipboard_empty">Text you copy shows here for an hour</string>
+    <string name="keyboard_clipboard_empty">Copied items appear here for an hour</string>
+    <string name="keyboard_image">Image</string>
+    <string name="keyboard_paste_image">Paste image</string>
+    <string name="keyboard_image_unavailable">Cannot paste this image here</string>
     <string name="keyboard_clipboard_hint">Tap to paste, hold to pin or delete</string>
     <plurals name="keyboard_clipboard_clear_confirm">
-        <item quantity="one">Clear %d copied text? Pinned ones stay.</item>
-        <item quantity="other">Clear %d copied texts? Pinned ones stay.</item>
+        <item quantity="one">Clear %d item? Pinned ones stay.</item>
+        <item quantity="other">Clear %d items? Pinned ones stay.</item>
     </plurals>
     <string name="keyboard_clipboard_pin">Pin</string>
     <string name="keyboard_clipboard_unpin">Unpin</string>

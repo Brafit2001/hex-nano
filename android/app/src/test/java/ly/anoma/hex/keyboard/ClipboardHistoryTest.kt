@@ -101,13 +101,13 @@ class ClipboardHistoryTest {
     // How long texts stay, pins, limits and Clear.
 
     @Test fun anUnpinnedTextGoesAnHourAfterItWasCopied() {
-        val items = listOf(CopiedText("old", 0), CopiedText("new", hour / 2))
+        val items = listOf(ClipboardItem("old", 0), ClipboardItem("new", hour / 2))
         assertEquals(listOf("new", "old"), ClipboardRules.current(items, hour - 1).map { it.text })
         assertEquals(listOf("new"), ClipboardRules.current(items, hour).map { it.text })
     }
 
     @Test fun theTimerIsSetForTheOldestUnpinnedTextAndMovesOnOnceItIsDue() {
-        val items = listOf(CopiedText("pin", 0, pinned = true), CopiedText("new", hour / 2), CopiedText("old", hour / 4))
+        val items = listOf(ClipboardItem("pin", 0, pinned = true), ClipboardItem("new", hour / 2), ClipboardItem("old", hour / 4))
         assertEquals(hour / 4 + hour, ClipboardRules.nextExpiry(items, hour / 2))
         // At that moment "old" is due; the pin stays and the timer moves to "new".
         assertEquals(listOf("pin", "new"), ClipboardRules.current(items, hour / 4 + hour).map { it.text })
@@ -116,56 +116,80 @@ class ClipboardHistoryTest {
 
     @Test fun noTimerWhileNothingUnpinnedIsKept() {
         assertNull(ClipboardRules.nextExpiry(emptyList(), 0))
-        assertNull(ClipboardRules.nextExpiry(listOf(CopiedText("pin", 0, pinned = true)), 2 * hour))
-        assertNull(ClipboardRules.nextExpiry(listOf(CopiedText("old", 0)), hour))
+        assertNull(ClipboardRules.nextExpiry(listOf(ClipboardItem("pin", 0, pinned = true)), 2 * hour))
+        assertNull(ClipboardRules.nextExpiry(listOf(ClipboardItem("old", 0)), hour))
     }
 
     @Test fun aPinnedTextOutlivesTheHour() {
-        val items = listOf(CopiedText("kept", 0, pinned = true), CopiedText("old", 0))
+        val items = listOf(ClipboardItem("kept", 0, pinned = true), ClipboardItem("old", 0))
         assertEquals(listOf("kept"), ClipboardRules.current(items, 30 * 24 * hour).map { it.text })
     }
 
     @Test fun aTextDatedInTheFutureByAClockSetBackGoes() {
-        assertEquals(emptyList<CopiedText>(), ClipboardRules.current(listOf(CopiedText("later", 5_000)), 1_000))
+        assertEquals(emptyList<ClipboardItem>(), ClipboardRules.current(listOf(ClipboardItem("later", 5_000)), 1_000))
     }
 
     @Test fun pinningAndUnpinningMoveATextBetweenTheTwoGroups() {
-        val items = listOf(CopiedText("b", 20), CopiedText("a", 10))
-        val pinned = ClipboardRules.pin(items, "a", true)
-        assertEquals(listOf(CopiedText("a", 10, pinned = true), CopiedText("b", 20)), pinned)
-        assertEquals(listOf(CopiedText("b", 20), CopiedText("a", 10)), ClipboardRules.pin(pinned, "a", false))
+        val items = listOf(ClipboardItem("b", 20), ClipboardItem("a", 10))
+        val pinned = ClipboardRules.pin(items, items[1], true)
+        assertEquals(listOf(ClipboardItem("a", 10, pinned = true), ClipboardItem("b", 20)), pinned)
+        assertEquals(listOf(ClipboardItem("b", 20), ClipboardItem("a", 10)), ClipboardRules.pin(pinned, pinned[0], false))
     }
 
     @Test fun aRepeatedCopyMovesToTheTopAndKeepsItsPin() {
-        val start = listOf(CopiedText("b", 20), CopiedText("a", 10, pinned = true))
-        assertEquals(listOf(CopiedText("a", 30, pinned = true), CopiedText("b", 20)), ClipboardRules.add(start, "a", 30))
-        assertEquals(listOf("c", "b"), ClipboardRules.add(listOf(CopiedText("b", 20)), "c", 30).map { it.text })
+        val start = listOf(ClipboardItem("b", 20), ClipboardItem("a", 10, pinned = true))
+        assertEquals(listOf(ClipboardItem("a", 30, pinned = true), ClipboardItem("b", 20)), ClipboardRules.add(start, ClipboardItem("a", 30)))
+        assertEquals(listOf("c", "b"), ClipboardRules.add(listOf(ClipboardItem("b", 20)), ClipboardItem("c", 30)).map { it.text })
     }
 
     @Test fun twentyRecentAndTwentyPinnedAreKeptPinnedFirst() {
-        val recent = (1..25).map { CopiedText("r$it", it.toLong()) }
-        val pinned = (1..25).map { CopiedText("p$it", it.toLong(), pinned = true) }
+        val recent = (1..25).map { ClipboardItem("r$it", it.toLong()) }
+        val pinned = (1..25).map { ClipboardItem("p$it", it.toLong(), pinned = true) }
         val kept = ClipboardRules.current(recent + pinned, 30)
         assertEquals((25 downTo 6).map { "p$it" } + (25 downTo 6).map { "r$it" }, kept.map { it.text })
     }
 
     @Test fun theTwentyFirstCopyPushesOutTheOldest() {
-        val items = (1..20).fold(emptyList<CopiedText>()) { list, i -> ClipboardRules.add(list, "t$i", i.toLong()) }
-        val after = ClipboardRules.add(items, "t21", 21)
+        val items = (1..20).fold(emptyList<ClipboardItem>()) { list, i -> ClipboardRules.add(list, ClipboardItem("t$i", i.toLong())) }
+        val after = ClipboardRules.add(items, ClipboardItem("t21", 21))
         assertEquals(20, after.size)
         assertFalse(after.any { it.text == "t1" })
         assertEquals("t21", after.first().text)
     }
 
     @Test fun deleteRemovesOneTextPinnedOrNot() {
-        val items = listOf(CopiedText("a", 2, pinned = true), CopiedText("b", 1))
-        assertEquals(listOf("b"), ClipboardRules.delete(items, "a").map { it.text })
-        assertEquals(listOf("a"), ClipboardRules.delete(items, "b").map { it.text })
+        val items = listOf(ClipboardItem("a", 2, pinned = true), ClipboardItem("b", 1))
+        assertEquals(listOf("b"), ClipboardRules.delete(items, items[0]).map { it.text })
+        assertEquals(listOf("a"), ClipboardRules.delete(items, items[1]).map { it.text })
+    }
+
+    @Test fun imageAndTextWithTheSameNameRemainDistinctWhenPinnedDeletedOrExpired() {
+        val image = ClipboardItem(null, 10, image = "one.png")
+        val text = ClipboardItem("one.png", 20)
+        val second = ClipboardItem(null, 30, image = "two.png")
+        val pinned = ClipboardRules.pin(listOf(image, text, second), image, true)
+        val repeated = ClipboardRules.add(pinned, image.copy(copiedAt = 40))
+        assertEquals(listOf(image.copy(copiedAt = 40, pinned = true), second, text), repeated)
+        assertEquals(repeated, ClipboardRules.add(repeated, image))
+        assertEquals(listOf(second, text), ClipboardRules.delete(repeated, image))
+        assertEquals(listOf(repeated.first()), ClipboardRules.clear(repeated))
+        assertEquals(listOf(repeated.first()), ClipboardRules.current(repeated, hour + 31))
+    }
+
+    @Test fun imagesOnlyReachEditorsThatAcceptTheirActualType() {
+        assertTrue(ClipboardImages.accepted("one.png", arrayOf("image/png")))
+        assertTrue(ClipboardImages.accepted("two.jpg", arrayOf("image/*")))
+        assertTrue(ClipboardImages.accepted("three.webp", arrayOf("*/*")))
+        assertFalse(ClipboardImages.accepted("one.png", arrayOf("image/jpeg")))
+        assertFalse(ClipboardImages.accepted("two.jpg", null))
+        assertFalse(ClipboardImages.accepted("three.webp", emptyArray()))
+        assertFalse(ClipboardImages.validName("../one.png"))
+        assertTrue(ClipboardImages.validName("0".repeat(64) + ".png"))
     }
 
     @Test fun clearLeavesThePinnedTexts() {
-        val items = listOf(CopiedText("p", 1, pinned = true), CopiedText("a", 3), CopiedText("b", 2))
-        assertEquals(listOf(CopiedText("p", 1, pinned = true)), ClipboardRules.clear(items))
+        val items = listOf(ClipboardItem("p", 1, pinned = true), ClipboardItem("a", 3), ClipboardItem("b", 2))
+        assertEquals(listOf(ClipboardItem("p", 1, pinned = true)), ClipboardRules.clear(items))
     }
 
     @Test fun thePanelShowsATextsOwnLinesWithoutBlankOnes() {

@@ -391,14 +391,15 @@ internal class KeyboardEngine(
      * because its sentence starters depend on the labs. A word being typed, a swipe's readings and a word Delete
      * took back own the strip, so they are left alone. */
     fun keyboardToolsChanged() {
-        val w = word
-        if (w != null && w.token.isEmpty() && !secure && !symbols && !swiping &&
-            swiped == null && takenBack == null && selStart == selEnd) {
+        if (word != null && !showingWord && !secure && !symbols && selStart == selEnd) {
             val b = before()
             if (b.isEmpty() || TypingWord.startsSentence(b)) showPredictions(b)
         }
         surface?.toolsChanged()
     }
+
+    /** Sentence starters can yield to a screenshot. An active word or swipe keeps its suggestions. */
+    val showingWord get() = !word?.token.isNullOrEmpty() || swiping || swiped != null || takenBack != null
 
     /** The clipboard changed: the strip's Paste tool comes or goes at once. */
     fun clipboardChanged() { surface?.toolsChanged() }

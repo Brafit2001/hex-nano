@@ -9,15 +9,18 @@ internal object JustCopied {
 
     /** The newest kept text when it was copied in the last [FRESH_MS] before [now], and after [offered], the newest copy
      * already tapped, dismissed or typed past: each copy is offered once. A clock set back offers nothing. */
-    fun fresh(items: List<CopiedText>, now: Long, offered: Long): CopiedText? =
+    fun fresh(items: List<ClipboardItem>, now: Long, offered: Long): ClipboardItem? =
         items.maxByOrNull { it.copiedAt }?.takeIf { it.copiedAt > offered && now - it.copiedAt in 0 until FRESH_MS }
 
-    /** Whether the strip offers a copy now: the lab, Clipboard history and Keyboard tools on, the strip free for the
-     * tools ([busy] false) and not a password field. The field and the kept texts are read only once all of that holds,
-     * so with the lab off nothing but the settings is read. */
+    /** Images have their own opt-in and may replace sentence starters. Text uses the idle tools row. */
     fun offer(enabled: Boolean, history: Boolean, tools: Boolean, busy: Boolean, secure: () -> Boolean,
-              fresh: () -> CopiedText?): CopiedText? =
-        if (!enabled || !history || !tools || busy || secure()) null else fresh()
+              images: Boolean = false, accepts: (String) -> Boolean = { false },
+              predictions: Boolean = false, fresh: () -> ClipboardItem?): ClipboardItem? {
+        val text = enabled && tools && !predictions
+        if ((!text && !images) || !history || busy || secure()) return null
+        val item = fresh() ?: return null
+        return if (item.image != null) item.takeIf { images && accepts(item.image) } else item.takeIf { text }
+    }
 
     /** The chip's words: the text's first line that isn't blank, trimmed. */
     fun label(text: String) = ClipboardRules.preview(text).lineSequence().first()

@@ -104,6 +104,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     }
     fun openLanguageMenu() { openMenu(); menu.language() }
     /** The strip's Clipboard tool: the menu's Clipboard page, which going back closes. */
+    fun refreshClipboard() { if (menu.visibility == VISIBLE) menu.refreshClipboard() }
     fun openClipboard() { openMenu(); if (menu.visibility == VISIBLE) menu.clipboardPage(direct = true) }
     fun openAccents(accents: List<String>, from: View) {
         openMenu(); if (menu.visibility != VISIBLE) return

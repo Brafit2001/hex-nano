@@ -8,6 +8,8 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -44,6 +46,7 @@ import ly.anoma.hex.feedback.Feedback
 import ly.anoma.hex.feedback.FeedbackForm
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.ClipboardHistory
+import ly.anoma.hex.keyboard.ScreenshotFolder
 import ly.anoma.hex.keyboard.hexClip
 import ly.anoma.hex.keyboard.VoiceOnly
 import ly.anoma.hex.keyboard.HoldDelay
@@ -205,6 +208,17 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val keyboardTools = remember(revision) { typing.keyboardTools }
     val toolsBetweenWords = remember(revision) { typing.toolsBetweenWords }
     val clipboardHistory = remember(revision) { typing.clipboardHistory }
+    val clipboardImages = remember(revision) { typing.clipboardImagesSince > 0 }
+    val screenshotFolder = remember(revision) { typing.screenshotFolder }
+    val chooseScreenshots = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null && !ScreenshotFolder.select(context, typing, tree)) {
+            android.widget.Toast.makeText(context, R.string.screenshot_folder_error, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun stopImages() {
+        typing.clipboardImagesSince = 0
+        ScreenshotFolder.select(context, typing, null)
+    }
     val offerCopied = remember(revision) { typing.offerCopied }
     val smartQuotes = remember(revision) { typing.smartQuotes }
     val swipeDeleteLetters = remember(revision) { typing.swipeDeleteLetters }
@@ -770,7 +784,29 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Toggle(stringResource(R.string.clipboard_history), stringResource(R.string.clipboard_history_detail),
                                     clipboardHistory, noteLines = Int.MAX_VALUE) {
                                     typing.clipboardHistory = it
-                                    if (it) ClipboardHistory.begin(context) else ClipboardHistory.deleteAll(context)
+                                    if (it) ClipboardHistory.begin(context) else {
+                                        stopImages()
+                                        ClipboardHistory.deleteAll(context)
+                                    }
+                                }
+                                Rule()
+                                Toggle(stringResource(R.string.clipboard_images), stringResource(R.string.clipboard_images_detail),
+                                    clipboardImages, enabled = clipboardHistory, noteLines = Int.MAX_VALUE) {
+                                    if (it) typing.clipboardImagesSince = System.currentTimeMillis() else {
+                                        stopImages()
+                                        ClipboardHistory.deleteImages(context)
+                                    }
+                                }
+                                if (clipboardHistory && clipboardImages) {
+                                    Rule()
+                                    Entry(stringResource(R.string.screenshot_folder), stringResource(R.string.screenshot_folder_detail),
+                                        action = { chooseScreenshots.launch(null) }, noteLines = Int.MAX_VALUE)
+                                    if (screenshotFolder != null) {
+                                        Rule()
+                                        Entry(stringResource(R.string.screenshot_disconnect),
+                                            android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(screenshotFolder)),
+                                            action = { ScreenshotFolder.select(context, typing, null) })
+                                    }
                                 }
                                 Rule()
                                 // Labs › Keyboard › Offer what I just copied: reads only what Clipboard history keeps.

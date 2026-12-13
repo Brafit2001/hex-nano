@@ -52,6 +52,10 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     }
     /** More characters came from a key, so going back leaves the menu. */
     fun back() { if (page == Page.Home || page == Page.Accents || page == Page.Clipboard && direct) close() else home() }
+    fun refreshClipboard() {
+        if (page != Page.Clipboard) return
+        if (!ime.feedback.clipboardHistory || ime.engine.secure) close() else show(Page.Clipboard)
+    }
     fun clipboardPage(direct: Boolean) {
         this.direct = direct; clipboard.holding = null; clipboard.clearing = false; show(Page.Clipboard)
     }
