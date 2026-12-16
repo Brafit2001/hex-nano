@@ -9,7 +9,11 @@ set(WHISPER_BUILD_SERVER OFF CACHE BOOL "")
 set(GGML_NATIVE OFF CACHE BOOL "")
 set(GGML_OPENMP OFF CACHE BOOL "")
 set(GGML_LLAMAFILE OFF CACHE BOOL "")
-set(GGML_CPU_ARM_ARCH armv8-a CACHE STRING "")
+# Hex Nano targets one phone, a Galaxy S23+ (Snapdragon 8 Gen 2: Cortex-X3/A715/A710/A510, all armv9-a). ggml's
+# quantized kernels then use dot product, half precision and int8 matrix multiply instead of emulating them; armv8-a,
+# for any arm64 phone, was ~29% slower for Cohere Nano Q4 on Spanish (M1 measurement). Phones without i8mm crash.
+set(HEX_ARM_ARCH armv8.2-a+dotprod+fp16+i8mm)
+set(GGML_CPU_ARM_ARCH ${HEX_ARM_ARCH} CACHE STRING "")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Interactive decoding needs optimized kernels even in the debuggable APK.
 add_compile_options($<$<CONFIG:Debug>:-O2>)
@@ -64,7 +68,7 @@ ExternalProject_Add(transcribe_cpp
         -DTRANSCRIBE_BUILD_TESTS=OFF -DTRANSCRIBE_BUILD_EXAMPLES=OFF -DTRANSCRIBE_BUILD_TOOLS=OFF -DTRANSCRIBE_METAL=OFF
         -DTRANSCRIBE_VULKAN=OFF -DTRANSCRIBE_USE_SYSTEM_BLAS=OFF -DTRANSCRIBE_USE_OPENMP=OFF -DTRANSCRIBE_BUILD_SHARED=OFF
         -DTRANSCRIBE_GGML_BACKEND_DL=OFF -DTRANSCRIBE_INSTALL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF
-        -DGGML_CPU_ARM_ARCH=armv8-a
+        -DGGML_CPU_ARM_ARCH=${HEX_ARM_ARCH}
     INSTALL_COMMAND ""
     BUILD_BYPRODUCTS <BINARY_DIR>/src/libtranscribe.a <BINARY_DIR>/ggml/src/libggml.a
         <BINARY_DIR>/ggml/src/libggml-cpu.a <BINARY_DIR>/ggml/src/libggml-base.a)
